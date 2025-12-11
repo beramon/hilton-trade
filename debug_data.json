@@ -1,0 +1,576 @@
+{
+  "orders": [
+    {
+      "id": 1,
+      "user": {
+        "id": 1,
+        "fullName": "Muhammadali Rahmatullayev",
+        "email": "rahmatullayevm15@gmail.com",
+        "phone": "+998995112022",
+        "passportSeries": "AD1415",
+        "password": "admin123",
+        "isAdmin": true
+      },
+      "items": [
+        {
+          "productId": 1,
+          "title": "Kraft Paper Roll",
+          "price": 24.99,
+          "quantity": 1
+        },
+        {
+          "productId": 2,
+          "title": "Corrugated Cardboard Box",
+          "price": 1.5,
+          "quantity": 3
+        },
+        {
+          "productId": 3,
+          "title": "Recycled Cardboard Sheets",
+          "price": 15,
+          "quantity": 3
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "Muhammadali Rahmatullayev",
+        "phone": "+998995112022",
+        "address": "Yunusabad",
+        "city": "Uzbekistan",
+        "region": "Ташкентская",
+        "zipCode": "100206",
+        "additionalInfo": ""
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 74.49,
+      "status": "completed",
+      "createdAt": "2025-11-29T05:46:05.247Z"
+    },
+    {
+      "id": 2,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 1,
+          "title": "Kraft Paper Roll",
+          "price": 24.99,
+          "quantity": 3
+        },
+        {
+          "productId": 2,
+          "title": "Corrugated Cardboard Box",
+          "price": 1.5,
+          "quantity": 1
+        },
+        {
+          "productId": 6,
+          "title": "Shipping Tubes",
+          "price": 5.95,
+          "quantity": 1
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "Yunusabad",
+        "city": "Uzbekistan",
+        "region": "Ташкентская",
+        "zipCode": "100206",
+        "additionalInfo": "huoinn"
+      },
+      "paymentMethod": "click",
+      "totalAmount": 82.42,
+      "status": "completed",
+      "createdAt": "2025-11-29T05:48:35.718Z"
+    },
+    {
+      "id": 3,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 3,
+          "title": "Recycled Cardboard Sheets",
+          "price": 15,
+          "quantity": 1
+        },
+        {
+          "productId": 4,
+          "title": "Premium Cardstock",
+          "price": 12.99,
+          "quantity": 1
+        },
+        {
+          "productId": 5,
+          "title": "Packaging Tape",
+          "price": 3.99,
+          "quantity": 1
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "Yunusabad",
+        "city": "Uzbekistan",
+        "region": "Ташкентская",
+        "zipCode": "100206",
+        "additionalInfo": "fes"
+      },
+      "paymentMethod": "payme",
+      "totalAmount": 31.980000000000004,
+      "status": "completed",
+      "createdAt": "2025-11-29T06:39:07.146Z"
+    },
+    {
+      "id": 4,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 3,
+          "title": "Recycled Cardboard Sheets",
+          "price": 15,
+          "quantity": 2
+        },
+        {
+          "productId": 6,
+          "title": "Shipping Tubes",
+          "price": 5.95,
+          "quantity": 1
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "Yunusabad",
+        "city": "Uzbekistan",
+        "region": "Ташкентская",
+        "zipCode": "100206",
+        "additionalInfo": "iygf"
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 35.95,
+      "status": "pending",
+      "createdAt": "2025-11-29T06:48:10.723Z"
+    },
+    {
+      "id": 5,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 1,
+          "title": "Kraft Paper Roll",
+          "price": 24.99,
+          "quantity": 3
+        },
+        {
+          "productId": 5,
+          "title": "Packaging Tape",
+          "price": 3.99,
+          "quantity": 1
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "2",
+        "city": "Tashkent",
+        "region": "Ташкентская",
+        "zipCode": "100206",
+        "additionalInfo": "wefg"
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 78.96,
+      "status": "pending",
+      "createdAt": "2025-11-29T06:53:21.758Z"
+    },
+    {
+      "id": 6,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 1,
+          "title": "Kraft Paper Roll",
+          "price": 24.99,
+          "quantity": 1
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "Yunusabad",
+        "city": "Uzbekistan",
+        "region": "Ташкентская",
+        "zipCode": "100206",
+        "additionalInfo": ""
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 24.99,
+      "status": "pending",
+      "createdAt": "2025-11-29T08:29:10.204Z"
+    },
+    {
+      "id": 7,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 2,
+          "title": "Corrugated Cardboard Box",
+          "price": 1.5,
+          "quantity": 1
+        },
+        {
+          "productId": 3,
+          "title": "Recycled Cardboard Sheets",
+          "price": 15,
+          "quantity": 1
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "Tashkent shaxar. Yunusobod tuman. 17-kvartal. 25B uy. 87-hona",
+        "city": "Tashkent",
+        "region": "Ташкентская",
+        "zipCode": "100206",
+        "additionalInfo": "fw"
+      },
+      "paymentMethod": "payme",
+      "totalAmount": 16.5,
+      "status": "pending",
+      "createdAt": "2025-11-29T08:33:07.671Z"
+    },
+    {
+      "id": 8,
+      "user": {
+        "id": 2,
+        "fullName": "Admin User",
+        "email": "admin@test.com",
+        "phone": "+998901234567",
+        "passportSeries": "AD1234567",
+        "password": "admin123",
+        "isAdmin": true
+      },
+      "items": [
+        {
+          "productId": 1,
+          "title": "Kraft Paper Roll",
+          "price": 24.99,
+          "quantity": 1
+        },
+        {
+          "productId": 5,
+          "title": "Packaging Tape",
+          "price": 3.99,
+          "quantity": 1
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "Admin User",
+        "phone": "+998901234567",
+        "address": "",
+        "city": "",
+        "region": "",
+        "zipCode": "",
+        "additionalInfo": ""
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 28.979999999999997,
+      "status": "pending",
+      "createdAt": "2025-11-29T09:03:37.417Z"
+    },
+    {
+      "id": 9,
+      "user": {
+        "id": 3,
+        "fullName": "beramon",
+        "email": "beramon@gmail.com",
+        "phone": "+998901234567",
+        "passportSeries": "AA1234566",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 3,
+          "title": "Recycled Cardboard Sheets",
+          "price": 15,
+          "quantity": 2
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "beramon",
+        "phone": "+998901234567",
+        "address": "",
+        "city": "",
+        "region": "",
+        "zipCode": "",
+        "additionalInfo": ""
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 30,
+      "status": "pending",
+      "createdAt": "2025-11-29T09:05:12.549Z"
+    },
+    {
+      "id": 10,
+      "user": {
+        "id": 3,
+        "fullName": "beramon",
+        "email": "beramon@gmail.com",
+        "phone": "+998901234567",
+        "passportSeries": "AA1234566",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 1,
+          "title": "Kraft Paper Roll",
+          "price": 24.99,
+          "quantity": 1
+        },
+        {
+          "productId": 2,
+          "title": "Corrugated Cardboard Box",
+          "price": 1.5,
+          "quantity": 6
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "beramon",
+        "phone": "+998901234567",
+        "address": "",
+        "city": "",
+        "region": "",
+        "zipCode": "",
+        "additionalInfo": ""
+      },
+      "paymentMethod": "click",
+      "totalAmount": 33.989999999999995,
+      "status": "pending",
+      "createdAt": "2025-11-29T09:13:57.183Z"
+    },
+    {
+      "id": 11,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 2,
+          "title": "Corrugated Cardboard Box",
+          "price": 1.5,
+          "quantity": 6
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "",
+        "city": "",
+        "region": "",
+        "zipCode": "",
+        "additionalInfo": ""
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 9,
+      "status": "pending",
+      "createdAt": "2025-11-29T09:19:11.850Z"
+    },
+    {
+      "id": 12,
+      "user": {
+        "id": 1,
+        "fullName": "jonny",
+        "email": "bummy@gmail.com",
+        "phone": "+977060411",
+        "passportSeries": "AD1241",
+        "password": "userrr",
+        "isAdmin": false
+      },
+      "items": [
+        {
+          "productId": 1,
+          "title": "Kraft Paper Roll",
+          "price": 24.99,
+          "quantity": 3
+        }
+      ],
+      "shippingInfo": {
+        "fullName": "jonny",
+        "phone": "+977060411",
+        "address": "",
+        "city": "",
+        "region": "",
+        "zipCode": "",
+        "additionalInfo": ""
+      },
+      "paymentMethod": "uzum",
+      "totalAmount": 74.97,
+      "status": "pending",
+      "createdAt": "2025-11-29T09:32:45.999Z"
+    }
+  ],
+  "payments": [
+    {
+      "id": 1,
+      "orderId": 1,
+      "userId": 1,
+      "amount": 74.49,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T05:46:05.252Z"
+    },
+    {
+      "id": 2,
+      "orderId": 2,
+      "userId": 1,
+      "amount": 82.42,
+      "method": "click",
+      "status": "approved",
+      "createdAt": "2025-11-29T05:48:35.724Z"
+    },
+    {
+      "id": 3,
+      "orderId": 3,
+      "userId": 1,
+      "amount": 31.980000000000004,
+      "method": "payme",
+      "status": "approved",
+      "createdAt": "2025-11-29T06:39:07.152Z"
+    },
+    {
+      "id": 4,
+      "orderId": 4,
+      "userId": 1,
+      "amount": 35.95,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T06:48:10.729Z"
+    },
+    {
+      "id": 5,
+      "orderId": 5,
+      "userId": 1,
+      "amount": 78.96,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T06:53:21.766Z"
+    },
+    {
+      "id": 6,
+      "orderId": 6,
+      "userId": 1,
+      "amount": 24.99,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T08:29:10.210Z"
+    },
+    {
+      "id": 7,
+      "orderId": 7,
+      "userId": 1,
+      "amount": 16.5,
+      "method": "payme",
+      "status": "approved",
+      "createdAt": "2025-11-29T08:33:07.686Z"
+    },
+    {
+      "id": 8,
+      "orderId": 8,
+      "userId": 2,
+      "amount": 28.979999999999997,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T09:03:37.423Z"
+    },
+    {
+      "id": 9,
+      "orderId": 9,
+      "userId": 3,
+      "amount": 30,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T09:05:12.554Z"
+    },
+    {
+      "id": 10,
+      "orderId": 10,
+      "userId": 3,
+      "amount": 33.989999999999995,
+      "method": "click",
+      "status": "rejected",
+      "createdAt": "2025-11-29T09:13:57.190Z"
+    },
+    {
+      "id": 11,
+      "orderId": 11,
+      "userId": 1,
+      "amount": 9,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T09:19:11.858Z"
+    },
+    {
+      "id": 12,
+      "orderId": 12,
+      "userId": 1,
+      "amount": 74.97,
+      "method": "uzum",
+      "status": "approved",
+      "createdAt": "2025-11-29T09:32:46.006Z"
+    }
+  ]
+}

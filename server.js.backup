@@ -1,0 +1,1492 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const bodyParser = require('body-parser');
+const cookieParser = require('cookie-parser');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
+const config = require('./config/config');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const { authenticateToken, requireAdmin, requireWorker } = require('./middleware/auth');
+const { connectDB } = require('./config/database');
+
+// Import Mongoose models
+const User = require('./models/User');
+const Product = require('./models/Product');
+const Category = require('./models/Category');
+const Order = require('./models/Order');
+const Payment = require('./models/Payment');
+const Cart = require('./models/Cart');
+const UserPreference = require('./models/UserPreference');
+const StockHistory = require('./models/StockHistory');
+const AccountingAccount = require('./models/AccountingAccount');
+const AccountingJournalEntry = require('./models/AccountingJournalEntry');
+const AccountingTransaction = require('./models/AccountingTransaction');
+const AccountingExpense = require('./models/AccountingExpense');
+const FiscalPeriod = require('./models/FiscalPeriod');
+const ExchangeRate = require('./models/ExchangeRate');
+
+// Import route modules
+const authRoutes = require('./routes/auth');
+const cartRoutes = require('./routes/cart');
+const preferencesRoutes = require('./routes/preferences');
+const stockHistoryRoutes = require('./routes/stockHistory');
+
+const app = express();
+const PORT = config.PORT;
+
+// Initialize Gemini AI
+const genAI = new GoogleGenerativeAI(config.GEMINI_API_KEY);
+
+// Middleware
+app.use(cors({
+    origin: config.CORS_ORIGIN,
+    credentials: true
+}));
+app.use(bodyParser.json({ limit: '50mb' }));
+app.use(bodyParser.urlencoded({ limit: '50mb', extended: true }));
+app.use(cookieParser());
+
+// ==================== DATABASE CONNECTION ====================
+connectDB();
+
+// ==================== CURRENCY FUNCTIONS (LEGACY - keeping for compatibility) ====================
+// Note: These functions are kept but most routes will use database directly
+let orders = [];
+let categories = [
+    { id: 1, name: 'Paper', discount: 0 },
+    { id: 2, name: 'Cardboard', discount: 0 },
+    { id: 3, name: 'Packaging', discount: 0 },
+    { id: 4, name: 'Accessories', discount: 0 }
+];
+let payments = [];
+let stockHistory = []; // NEW: Stock history storage
+let carts = {}; // NEW: Shopping carts storage
+let userPreferences = {}; // NEW: User preferences storage
+
+// IFRS Accounting System
+let accountingTransactions = [];
+let accountingJournalEntries = [];
+let accountingAccounts = [
+    // Assets (IFRS IAS 1)
+    { id: 1, code: '1000', name: 'Cash', type: 'asset', subtype: 'current', balance: 0, currency: 'USD' },
+    { id: 2, code: '1100', name: 'Accounts Receivable', type: 'asset', subtype: 'current', balance: 0, currency: 'USD' },
+    { id: 3, code: '1200', name: 'Inventory', type: 'asset', subtype: 'current', balance: 0, currency: 'USD' },
+    { id: 4, code: '1500', name: 'Equipment', type: 'asset', subtype: 'noncurrent', balance: 0, currency: 'USD' },
+    // Liabilities (IFRS IAS 1)
+    { id: 5, code: '2000', name: 'Accounts Payable', type: 'liability', subtype: 'current', balance: 0, currency: 'USD' },
+    { id: 6, code: '2100', name: 'Salaries Payable', type: 'liability', subtype: 'current', balance: 0, currency: 'USD' },
+    // Equity (IFRS IAS 1)
+    { id: 7, code: '3000', name: 'Share Capital', type: 'equity', subtype: 'capital', balance: 0, currency: 'USD' },
+    { id: 8, code: '3100', name: 'Retained Earnings', type: 'equity', subtype: 'retained', balance: 0, currency: 'USD' },
+    // Revenue (IFRS 15)
+    { id: 9, code: '4000', name: 'Sales Revenue', type: 'revenue', subtype: 'operating', balance: 0, currency: 'USD' },
+    { id: 10, code: '4100', name: 'Service Revenue', type: 'revenue', subtype: 'operating', balance: 0, currency: 'USD' },
+    // Expenses (IFRS IAS 1)
+    { id: 11, code: '5000', name: 'Cost of Goods Sold', type: 'expense', subtype: 'operating', balance: 0, currency: 'USD' },
+    { id: 12, code: '5100', name: 'Salaries Expense', type: 'expense', subtype: 'operating', balance: 0, currency: 'USD' },
+    { id: 13, code: '5200', name: 'Rent Expense', type: 'expense', subtype: 'operating', balance: 0, currency: 'USD' },
+    { id: 14, code: '5300', name: 'Utilities Expense', type: 'expense', subtype: 'operating', balance: 0, currency: 'USD' }
+];
+
+let accountingExpenses = [];
+let fiscalPeriod = {
+    currentYear: new Date().getFullYear(),
+    startDate: new Date(new Date().getFullYear(), 0, 1).toISOString(),
+    endDate: new Date(new Date().getFullYear(), 11, 31).toISOString()
+};
+
+// Currency exchange rate
+let exchangeRate = {
+    USD_TO_UZS: config.DEFAULT_USD_TO_UZS,
+    lastUpdated: new Date().toISOString()
+};
+
+// Products
+let products = [
+    {
+        id: 1,
+        title: "Kraft Paper Roll",
+        price: 24.99,
+        currency: "USD",
+        category: "Paper",
+        image: "https://images.unsplash.com/photo-1606103920295-9a091573f160?w=500&q=80",
+        quantity: 50,
+        shortDescription: "High-quality kraft paper for all packaging needs",
+        fullDescription: "Our premium kraft paper roll is perfect for wrapping, crafting, and packaging. Made from 100% recycled materials, this eco-friendly option provides excellent strength and durability. Ideal for businesses and personal use alike.",
+        reviews: []
+    },
+    {
+        id: 2,
+        title: "Corrugated Cardboard Box",
+        price: 18750,
+        currency: "UZS",
+        category: "Cardboard",
+        image: "https://images.unsplash.com/photo-1589400376663-66952e50821c?w=500&q=80",
+        quantity: 100,
+        shortDescription: "Durable shipping boxes for safe transport",
+        fullDescription: "These corrugated cardboard boxes are designed for maximum protection during shipping. Double-walled construction ensures your items stay safe. Available in various sizes to meet your packaging requirements.",
+        reviews: []
+    },
+    {
+        id: 3,
+        title: "Recycled Cardboard Sheets",
+        price: 15.00,
+        currency: "USD",
+        category: "Cardboard",
+        image: "https://images.unsplash.com/photo-1530124566582-a618bc2615dc?w=500&q=80",
+        quantity: 30,
+        shortDescription: "Eco-friendly cardboard sheets for crafts",
+        fullDescription: "Made from 100% recycled materials, these cardboard sheets are perfect for arts, crafts, and DIY projects. Sturdy yet easy to cut and shape, they provide an environmentally conscious choice for your creative needs.",
+        reviews: []
+    },
+    {
+        id: 4,
+        title: "Premium Cardstock",
+        price: 162375,
+        currency: "UZS",
+        category: "Paper",
+        image: "https://images.unsplash.com/photo-1586075010923-2dd4570fb338?w=500&q=80",
+        quantity: 75,
+        shortDescription: "Professional-grade cardstock for printing",
+        fullDescription: "Our premium cardstock is perfect for business cards, invitations, and professional printing projects. With a smooth finish and excellent color reproduction, this heavyweight paper stock delivers professional results every time.",
+        reviews: []
+    },
+    {
+        id: 5,
+        title: "Packaging Tape",
+        price: 3.99,
+        currency: "USD",
+        category: "Accessories",
+        image: "https://images.unsplash.com/photo-1616401784845-180882ba9ba8?w=500&q=80",
+        quantity: 200,
+        shortDescription: "Strong adhesive tape for secure packaging",
+        fullDescription: "This heavy-duty packaging tape features a strong adhesive that bonds securely to cardboard and other surfaces. Weather-resistant and durable, it ensures your packages stay sealed during transit. Each roll provides excellent value and reliability.",
+        reviews: []
+    },
+    {
+        id: 6,
+        title: "Shipping Tubes",
+        price: 74375,
+        currency: "UZS",
+        category: "Packaging",
+        image: "https://images.unsplash.com/photo-1585644198527-047334488813?w=500&q=80",
+        quantity: 40,
+        shortDescription: "Protective tubes for posters and documents",
+        fullDescription: "These sturdy shipping tubes are ideal for mailing posters, blueprints, and important documents. Constructed from durable cardboard with secure end caps, they protect your items from bending and damage during shipping.",
+        reviews: []
+    }
+];
+
+// ==================== CURRENCY FUNCTIONS ====================
+
+const updateExchangeRate = async () => {
+    try {
+        const response = await fetch(config.EXCHANGE_RATE_API);
+        const data = await response.json();
+        if (data && data.length > 0) {
+            const latestRate = data[data.length - 1];
+            exchangeRate.USD_TO_UZS = parseFloat(latestRate.Rate);
+            exchangeRate.lastUpdated = new Date().toISOString();
+            console.log(`Exchange rate updated: 1 USD = ${exchangeRate.USD_TO_UZS} UZS`);
+        }
+    } catch (error) {
+        console.error('Failed to fetch exchange rate:', error);
+    }
+};
+
+// Initialize exchange rate with proper error handling
+(async () => {
+    try {
+        await updateExchangeRate();
+    } catch (error) {
+        console.error('Initial exchange rate update failed:', error);
+    }
+})();
+
+// Schedule periodic updates with error handling
+setInterval(async () => {
+    try {
+        await updateExchangeRate();
+    } catch (error) {
+        console.error('Scheduled exchange rate update failed:', error);
+    }
+}, 24 * 60 * 60 * 1000);
+
+const convertPrice = (price, fromCurrency, toCurrency) => {
+    if (fromCurrency === toCurrency) return price;
+    if (fromCurrency === 'USD' && toCurrency === 'UZS') {
+        return price * exchangeRate.USD_TO_UZS;
+    } else if (fromCurrency === 'UZS' && toCurrency === 'USD') {
+        return price / exchangeRate.USD_TO_UZS;
+    }
+    return price;
+};
+
+// ==================== INITIALIZE AND MOUNT ROUTE MODULES ====================
+
+// Initialize route modules with shared data
+authRoutes.init(users);
+cartRoutes.init(carts);
+preferencesRoutes.init(userPreferences);
+stockHistoryRoutes.init(stockHistory);
+
+// Mount route modules
+app.use('/api/auth', authRoutes);
+app.use('/api/cart', cartRoutes);
+app.use('/api/preferences', preferencesRoutes);
+app.use('/api/stock-history', stockHistoryRoutes);
+
+console.log('✅ Route modules initialized and mounted');
+
+// ==================== NEW ROUTES (JWT Authentication) ====================
+
+// Helper function to generate JWT tokens
+const generateTokens = (user) => {
+    const payload = {
+        id: user.id,
+        email: user.email,
+        isAdmin: user.isAdmin,
+        isWorker: user.isWorker,
+        department: user.department
+    };
+
+    const accessToken = jwt.sign(payload, config.JWT_SECRET, {
+        expiresIn: config.JWT_EXPIRES_IN
+    });
+
+    const refreshToken = jwt.sign(payload, config.JWT_SECRET, {
+        expiresIn: config.JWT_REFRESH_EXPIRES_IN
+    });
+
+    return { accessToken, refreshToken };
+};
+
+// ==================== LEGACY ROUTES (keeping for compatibility) ====================
+
+// Exchange rate
+app.get('/api/exchange-rate', (req, res) => {
+    res.json(exchangeRate);
+});
+
+// Products
+app.get('/api/products', (req, res) => {
+    if (req.query.raw === 'true') {
+        return res.json(products);
+    }
+    const requestedCurrency = req.query.currency || 'USD';
+    const productsWithConvertedPrices = products.map(product => {
+        const convertedPrice = convertPrice(product.price, product.currency, requestedCurrency);
+        return {
+            ...product,
+            displayPrice: convertedPrice,
+            displayCurrency: requestedCurrency,
+            originalPrice: product.price,
+            originalCurrency: product.currency
+        };
+    });
+    res.json(productsWithConvertedPrices);
+});
+
+app.post('/api/products', (req, res) => {
+    const { id, title, price, currency, category, image, quantity, shortDescription, fullDescription, reviews } = req.body;
+    if (!title || !price || !category || !image) {
+        return res.status(400).json({ message: 'Missing required fields' });
+    }
+    const productId = id ? parseInt(id) : (products.length > 0 ? Math.max(...products.map(p => p.id)) + 1 : 1);
+    if (products.find(p => p.id === productId)) {
+        return res.status(400).json({ message: 'Product with this ID already exists' });
+    }
+    const newProduct = {
+        id: productId,
+        title,
+        price: parseFloat(price),
+        currency: currency || 'USD',
+        category,
+        image,
+        quantity: quantity || 0,
+        shortDescription: shortDescription || '',
+        fullDescription: fullDescription || '',
+        reviews: reviews || []
+    };
+    products.push(newProduct);
+    console.log('Product added:', newProduct);
+    res.status(201).json({ message: 'Product added successfully', product: newProduct });
+});
+
+app.post('/api/products/:id/reviews', (req, res) => {
+    const productId = parseInt(req.params.id);
+    const { author, comment, rating } = req.body;
+    const product = products.find(p => p.id === productId);
+    if (!product) {
+        return res.status(404).json({ message: 'Product not found' });
+    }
+    const newReview = {
+        id: product.reviews.length + 1,
+        author,
+        comment,
+        rating: rating || 5,
+        date: new Date().toISOString()
+    };
+    product.reviews.push(newReview);
+    console.log('Review added to product:', productId);
+    res.status(201).json({ message: 'Review added successfully', review: newReview });
+});
+
+app.put('/api/products/:id', (req, res) => {
+    const productId = parseInt(req.params.id);
+    const { id, title, price, currency, category, image, quantity, shortDescription, fullDescription } = req.body;
+    const productIndex = products.findIndex(p => p.id === productId);
+    if (productIndex === -1) {
+        return res.status(404).json({ message: 'Product not found' });
+    }
+    const newId = id ? parseInt(id) : productId;
+    if (newId !== productId) {
+        const existingProduct = products.find(p => p.id === newId);
+        if (existingProduct) {
+            return res.status(400).json({ message: 'Product ID already exists' });
+        }
+    }
+    products[productIndex] = {
+        ...products[productIndex],
+        id: newId,
+        title,
+        price: parseFloat(price),
+        currency: currency || products[productIndex].currency || 'USD',
+        category,
+        image,
+        quantity: parseInt(quantity) || 0,
+        shortDescription: shortDescription || products[productIndex].shortDescription || '',
+        fullDescription: fullDescription || products[productIndex].fullDescription || ''
+    };
+    console.log('Product updated:', products[productIndex]);
+    res.json({ message: 'Product updated successfully', product: products[productIndex] });
+});
+
+app.delete('/api/products/:id', (req, res) => {
+    const productId = parseInt(req.params.id);
+    const index = products.findIndex(p => p.id === productId);
+    if (index === -1) {
+        return res.status(404).json({ message: 'Product not found' });
+    }
+    products.splice(index, 1);
+    console.log('Product deleted:', productId);
+    res.json({ message: 'Product deleted successfully' });
+});
+
+// Orders
+app.get('/api/orders', (req, res) => {
+    res.json(orders);
+});
+
+app.post('/api/orders', (req, res) => {
+    const newOrder = {
+        id: orders.length + 1,
+        ...req.body,
+        status: 'pending',
+        paymentApproved: false,
+        createdAt: new Date().toISOString()
+    };
+    orders.push(newOrder);
+    console.log('Order created:', newOrder);
+    res.status(201).json(newOrder);
+});
+
+app.patch('/api/orders/:id', (req, res) => {
+    const orderId = parseInt(req.params.id);
+    const order = orders.find(o => o.id === orderId);
+    if (!order) {
+        return res.status(404).json({ message: 'Order not found' });
+    }
+    Object.assign(order, req.body);
+    res.json(order);
+});
+
+// Users
+app.get('/api/users', (req, res) => {
+    res.json(users.map(u => ({ ...u, password: undefined })));
+});
+
+app.patch('/api/users/:id', (req, res) => {
+    const userId = parseInt(req.params.id);
+    const user = users.find(u => u.id === userId);
+    if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+    }
+    Object.assign(user, req.body);
+    res.json({ ...user, password: undefined });
+});
+
+app.patch('/api/users/:id/block', (req, res) => {
+    const userId = parseInt(req.params.id);
+    const user = users.find(u => u.id === userId);
+    if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+    }
+    user.blocked = req.body.blocked;
+    res.json({ ...user, password: undefined });
+});
+
+// Workers
+app.post('/api/workers', (req, res) => {
+    const { fullName, email, phone, password, department } = req.body;
+    if (!fullName || !email || !password || !department) {
+        return res.status(400).json({ message: 'Missing required fields' });
+    }
+    const existingUser = users.find(u => u.email === email);
+    if (existingUser) {
+        return res.status(400).json({ message: 'User already exists' });
+    }
+    const newWorker = {
+        id: users.length + 1,
+        fullName,
+        email,
+        phone: phone || '',
+        passportSeries: '',
+        password,
+        isAdmin: false,
+        isWorker: true,
+        department
+    };
+    users.push(newWorker);
+    console.log('Worker created:', newWorker);
+    res.status(201).json({ message: 'Worker created successfully', user: newWorker });
+});
+
+app.get('/api/workers', (req, res) => {
+    const workers = users.filter(u => u.isWorker);
+    res.json(workers.map(w => ({ ...w, password: undefined })));
+});
+
+app.delete('/api/workers/:id', (req, res) => {
+    const workerId = parseInt(req.params.id);
+    const index = users.findIndex(u => u.id === workerId && u.isWorker);
+    if (index === -1) {
+        return res.status(404).json({ message: 'Worker not found' });
+    }
+    users.splice(index, 1);
+    res.json({ message: 'Worker deleted successfully' });
+});
+
+// Categories
+app.get('/api/categories', (req, res) => {
+    res.json(categories);
+});
+
+app.post('/api/categories', (req, res) => {
+    const newCategory = {
+        id: categories.length + 1,
+        name: req.body.name,
+        discount: req.body.discount || 0
+    };
+    categories.push(newCategory);
+    res.status(201).json(newCategory);
+});
+
+app.patch('/api/categories/:id', (req, res) => {
+    const categoryId = parseInt(req.params.id);
+    const category = categories.find(c => c.id === categoryId);
+    if (!category) {
+        return res.status(404).json({ message: 'Category not found' });
+    }
+    Object.assign(category, req.body);
+    res.json(category);
+});
+
+app.delete('/api/categories/:id', (req, res) => {
+    const categoryId = parseInt(req.params.id);
+    const index = categories.findIndex(c => c.id === categoryId);
+    if (index === -1) {
+        return res.status(404).json({ message: 'Category not found' });
+    }
+    categories.splice(index, 1);
+    res.json({ message: 'Category deleted' });
+});
+
+// Payments
+app.get('/api/payments', (req, res) => {
+    res.json(payments);
+});
+
+app.post('/api/payments', (req, res) => {
+    const newPayment = {
+        id: payments.length + 1,
+        ...req.body,
+        status: 'pending',
+        createdAt: new Date().toISOString()
+    };
+    payments.push(newPayment);
+    console.log('Payment created:', newPayment);
+    res.status(201).json(newPayment);
+});
+
+app.patch('/api/payments/:id', (req, res) => {
+    const paymentId = parseInt(req.params.id);
+    const payment = payments.find(p => p.id === paymentId);
+    if (!payment) {
+        return res.status(404).json({ message: 'Payment not found' });
+    }
+    Object.assign(payment, req.body);
+    console.log('Payment updated:', payment);
+
+    if (req.body.status === 'approved' && payment.orderId) {
+        const order = orders.find(o => o.id === payment.orderId);
+        if (order) {
+            order.paymentApproved = true;
+            if (order.status === 'pending') {
+                order.status = 'processing';
+            }
+            if (order.items && order.items.length > 0) {
+                order.items.forEach(item => {
+                    const product = products.find(p => p.id === item.productId);
+                    if (product) {
+                        product.quantity = Math.max(0, product.quantity - item.quantity);
+                        console.log(`Product ${product.title} quantity reduced by ${item.quantity}. New quantity: ${product.quantity}`);
+                    }
+                });
+            }
+            console.log('Order approved and updated:', order);
+        }
+    }
+
+    if (req.body.status === 'rejected' && payment.orderId) {
+        const order = orders.find(o => o.id === payment.orderId);
+        if (order) {
+            order.paymentApproved = false;
+            order.status = 'cancelled';
+            console.log('Order rejected and cancelled:', order);
+        }
+    }
+
+    res.json(payment);
+});
+
+// Analytics
+app.get('/api/analytics/dashboard', (req, res) => {
+    const totalRevenue = orders
+        .filter(o => o.status === 'completed')
+        .reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+    const totalOrders = orders.length;
+    const pendingOrders = orders.filter(o => o.status === 'pending').length;
+    const completedOrders = orders.filter(o => o.status === 'completed').length;
+    const totalUsers = users.length;
+    const totalProducts = products.length;
+
+    res.json({
+        totalRevenue,
+        totalOrders,
+        pendingOrders,
+        completedOrders,
+        totalUsers,
+        totalProducts,
+        recentOrders: orders.slice(-5).reverse()
+    });
+});
+
+app.get('/api/analytics/detailed', (req, res) => {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    const weeksInMonth = 4;
+
+    const weeklyData = Array.from({ length: weeksInMonth }, (_, i) => {
+        const weekNum = i + 1;
+        const currentMonthOrders = orders.filter(o => {
+            if (!o.createdAt) return false;
+            const orderDate = new Date(o.createdAt);
+            const orderMonth = orderDate.getMonth();
+            const orderYear = orderDate.getFullYear();
+            const weekOfMonth = Math.ceil(orderDate.getDate() / 7);
+            return orderYear === currentYear && orderMonth === currentMonth && weekOfMonth === weekNum;
+        });
+        const lastMonthOrders = orders.filter(o => {
+            if (!o.createdAt) return false;
+            const orderDate = new Date(o.createdAt);
+            const orderMonth = orderDate.getMonth();
+            const orderYear = orderDate.getFullYear();
+            const weekOfMonth = Math.ceil(orderDate.getDate() / 7);
+            const lastMonth = currentMonth === 0 ? 11 : currentMonth - 1;
+            const lastYear = currentMonth === 0 ? currentYear - 1 : currentYear;
+            return orderYear === lastYear && orderMonth === lastMonth && weekOfMonth === weekNum;
+        });
+        return {
+            week: `Week ${weekNum}`,
+            currentMonth: currentMonthOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0),
+            lastMonth: lastMonthOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0)
+        };
+    });
+
+    const monthlyData = Array.from({ length: 6 }, (_, i) => {
+        const monthOffset = 5 - i;
+        const monthDate = new Date(currentYear, currentMonth - monthOffset, 1);
+        const targetMonth = monthDate.getMonth();
+        const targetYear = monthDate.getFullYear();
+        const monthName = monthDate.toLocaleDateString('en-US', { month: 'short' });
+        const monthOrders = orders.filter(o => {
+            if (!o.createdAt) return false;
+            const orderDate = new Date(o.createdAt);
+            return orderDate.getMonth() === targetMonth && orderDate.getFullYear() === targetYear;
+        });
+        const sales = monthOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+        return {
+            month: monthName,
+            sales: sales,
+            orders: monthOrders.length
+        };
+    });
+
+    const topProducts = products.slice(0, 5).map(p => ({
+        ...p,
+        soldCount: 0
+    }));
+
+    const categoryStats = {};
+    products.forEach(p => {
+        if (!categoryStats[p.category]) {
+            categoryStats[p.category] = { count: 0, revenue: 0 };
+        }
+        categoryStats[p.category].count++;
+        categoryStats[p.category].revenue = 0;
+    });
+
+    const currentMonthRevenue = weeklyData.reduce((sum, w) => sum + w.currentMonth, 0);
+    const lastMonthRevenue = weeklyData.reduce((sum, w) => sum + w.lastMonth, 0);
+    const growthRate = lastMonthRevenue > 0
+        ? ((currentMonthRevenue - lastMonthRevenue) / lastMonthRevenue * 100).toFixed(1)
+        : 0;
+
+    res.json({
+        weeklyData,
+        monthlyData,
+        topProducts,
+        categoryStats,
+        comparison: {
+            currentMonthRevenue,
+            lastMonthRevenue,
+            growthRate: parseFloat(growthRate)
+        }
+    });
+});
+
+// AI Chat Endpoint
+app.post('/api/ai-chat', async (req, res) => {
+    try {
+        const { message, context } = req.body;
+        if (!message) {
+            return res.status(400).json({ error: 'Message is required' });
+        }
+
+        const businessContext = {
+            totalProducts: products.length,
+            totalOrders: orders.length,
+            totalUsers: users.length,
+            totalPayments: payments.length,
+            categories: categories.map(c => c.name),
+            lowStockProducts: products.filter(p => p.quantity > 0 && p.quantity <= 10).length,
+            outOfStockProducts: products.filter(p => p.quantity === 0).length,
+            pendingPayments: payments.filter(p => p.status === 'pending').length,
+            totalRevenue: orders.reduce((sum, o) => sum + (o.totalAmount || 0), 0),
+            averageProductPrice: products.reduce((sum, p) => sum + p.price, 0) / products.length,
+            totalInventoryValue: products.reduce((sum, p) => sum + (p.price * p.quantity), 0)
+        };
+
+        const systemPrompt = `Sen HILTON TRADE kompaniyasining aqlli yordamchisisiz. Sen o'zbek va ingliz tillarida biznes savollarga javob bera olasan.
+
+**Biznes ma'lumotlari:**
+- Jami tovarlar: ${businessContext.totalProducts}
+- Jami buyurtmalar: ${businessContext.totalOrders}
+- Jami foydalanuvchilar: ${businessContext.totalUsers}
+- Jami to'lovlar: ${businessContext.totalPayments}
+- Kategoriyalar: ${businessContext.categories.join(', ')}
+- Kam zaxiradagi tovarlar: ${businessContext.lowStockProducts}
+- Tugagan tovarlar: ${businessContext.outOfStockProducts}
+- Kutilayotgan to'lovlar: ${businessContext.pendingPayments}
+- Umumiy qiymati: ${businessContext.totalInventoryValue.toFixed(2)} USD
+- O'rtacha narx: ${businessContext.averageProductPrice.toFixed(2)} USD
+
+**Sizning vazifangiz:**
+1. Biznes savollarga aniq va foydali javoblar berish
+2. Hisob-kitoblar bajarish (o'rtacha narxlar, jami qiymat, va h.k.)
+3. Tavsiyalar berish (kam zaxiradagi tovarlar, to'lovlar, va h.k.)
+4. O'zbek va ingliz tillarida gaplashish
+5. Qisqa va tushunarli javoblar berish
+
+**Agar foydalanuvchi aniq tovar yoki kategoriya haqida so'rasa, quyidagi ma'lumotlardan foydalaning:**
+
+**Tovarlar ro'yxati:**
+${products.slice(0, 10).map(p => `- ${p.title} (ID: ${p.id}, Narx: ${p.price.toFixed(2)} ${p.currency}, Zaxira: ${p.quantity}, Kategoriya: ${p.category})`).join('\n')}
+
+Javoblaringizda emoji ishlatib, professional va samimiy bo'ling. Markdown formatidan foydalaning.`;
+
+        const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+        const result = await model.generateContent([systemPrompt, message]);
+        const response = result.response;
+        const aiResponse = response.text();
+
+        res.json({ response: aiResponse });
+
+    } catch (error) {
+        console.error('AI Chat Error:', error);
+        res.status(500).json({
+            error: 'AI xizmati bilan muammo yuz berdi',
+            fallback: '⚠️ Uzr, hozirda javob berolmayapman. Iltimos, keyinroq qayta urinib ko\'ring.'
+        });
+    }
+});
+
+// ==================== NEW ROUTES (JWT Authentication) ====================
+
+// ===== AUTH ROUTES =====
+
+console.log('📝 Registering auth routes...');
+
+// Register
+app.post('/api/auth/register', async (req, res) => {
+    console.log('🔥 Register route called!');
+    try {
+        const { fullName, email, phone, passportSeries, password, department } = req.body;
+
+        if (!fullName || !email || !password) {
+            return res.status(400).json({ message: 'Missing required fields' });
+        }
+
+        const existingUser = users.find(u => u.email === email);
+        if (existingUser) {
+            return res.status(400).json({ message: 'User already exists' });
+        }
+
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const isAdmin = password === 'admin123';
+        const isWorker = department ? true : false;
+
+        const newUser = {
+            id: users.length + 1,
+            fullName,
+            email,
+            phone,
+            passportSeries,
+            password: hashedPassword,
+            isAdmin,
+            isWorker,
+            department: department || null,
+            blocked: false,
+            createdAt: new Date().toISOString()
+        };
+
+        users.push(newUser);
+
+        const { accessToken, refreshToken } = generateTokens(newUser);
+        const userResponse = { ...newUser };
+        delete userResponse.password;
+
+        console.log('User registered:', userResponse);
+
+        res.status(201).json({
+            message: 'Registration successful',
+            user: userResponse,
+            accessToken,
+            refreshToken
+        });
+    } catch (error) {
+        console.error('Registration error:', error);
+        res.status(500).json({ message: 'Server error during registration' });
+    }
+});
+
+// Login
+app.post('/api/auth/login', async (req, res) => {
+    try {
+        const { identifier, password } = req.body;
+
+        const user = users.find(u =>
+            u.email === identifier || u.phone === identifier
+        );
+
+        if (!user) {
+            return res.status(401).json({ message: 'Invalid credentials' });
+        }
+
+        if (user.blocked) {
+            return res.status(403).json({ message: 'Account is blocked' });
+        }
+
+        const isPasswordValid = await bcrypt.compare(password, user.password);
+        if (!isPasswordValid) {
+            return res.status(401).json({ message: 'Invalid credentials' });
+        }
+
+        const { accessToken, refreshToken } = generateTokens(user);
+        const userResponse = { ...user };
+        delete userResponse.password;
+
+        console.log('User logged in:', userResponse.email);
+
+        res.json({
+            message: 'Login successful',
+            user: userResponse,
+            accessToken,
+            refreshToken
+        });
+    } catch (error) {
+        console.error('Login error:', error);
+        res.status(500).json({ message: 'Server error during login' });
+    }
+});
+
+// Refresh token
+app.post('/api/auth/refresh-token', (req, res) => {
+    try {
+        const { refreshToken } = req.body;
+
+        if (!refreshToken) {
+            return res.status(401).json({ message: 'Refresh token required' });
+        }
+
+        const decoded = jwt.verify(refreshToken, config.JWT_SECRET);
+        const user = users.find(u => u.id === decoded.id);
+
+        if (!user || user.blocked) {
+            return res.status(403).json({ message: 'Invalid user' });
+        }
+
+        const payload = {
+            id: user.id,
+            email: user.email,
+            isAdmin: user.isAdmin,
+            isWorker: user.isWorker,
+            department: user.department
+        };
+
+        const accessToken = jwt.sign(payload, config.JWT_SECRET, {
+            expiresIn: config.JWT_EXPIRES_IN
+        });
+
+        res.json({ accessToken });
+    } catch (error) {
+        if (error.name === 'TokenExpiredError') {
+            return res.status(401).json({ message: 'Refresh token expired, please login again' });
+        }
+        res.status(403).json({ message: 'Invalid refresh token' });
+    }
+});
+
+// Get current user
+app.get('/api/auth/me', authenticateToken, (req, res) => {
+    const user = users.find(u => u.id === req.user.id);
+    if (!user) {
+        return res.status(404).json({ message: 'User not found' });
+    }
+    const userResponse = { ...user };
+    delete userResponse.password;
+    res.json(userResponse);
+});
+
+// Logout
+app.post('/api/auth/logout', authenticateToken, (req, res) => {
+    res.json({ message: 'Logged out successfully' });
+});
+
+// ===== CART ROUTES =====
+
+// Get cart
+app.get('/api/cart', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const userCart = carts[userId] || {};
+    const cartItems = Object.entries(userCart).map(([productId, quantity]) => ({
+        productId: parseInt(productId),
+        quantity
+    }));
+    const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+    res.json({ userId, items: cartItems, totalItems });
+});
+
+// Add to cart
+app.post('/api/cart/add', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const { productId, quantity = 1 } = req.body;
+
+    if (!productId) {
+        return res.status(400).json({ message: 'Product ID required' });
+    }
+
+    if (!carts[userId]) {
+        carts[userId] = {};
+    }
+
+    const currentQuantity = carts[userId][productId] || 0;
+    carts[userId][productId] = currentQuantity + parseInt(quantity);
+
+    res.json({
+        message: 'Item added to cart',
+        productId: parseInt(productId),
+        quantity: carts[userId][productId]
+    });
+});
+
+// Update cart item
+app.put('/api/cart/update/:productId', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const { productId } = req.params;
+    const { quantity } = req.body;
+
+    if (!carts[userId]) {
+        return res.status(404).json({ message: 'Cart not found' });
+    }
+
+    if (quantity === 0) {
+        delete carts[userId][productId];
+        return res.json({ message: 'Item removed from cart' });
+    }
+
+    carts[userId][productId] = parseInt(quantity);
+    res.json({
+        message: 'Cart updated',
+        productId: parseInt(productId),
+        quantity: carts[userId][productId]
+    });
+});
+
+// Remove from cart
+app.delete('/api/cart/remove/:productId', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const { productId } = req.params;
+
+    if (!carts[userId] || !carts[userId][productId]) {
+        return res.status(404).json({ message: 'Product not in cart' });
+    }
+
+    delete carts[userId][productId];
+    res.json({ message: 'Item removed from cart' });
+});
+
+// Clear cart
+app.delete('/api/cart/clear', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    carts[userId] = {};
+    res.json({ message: 'Cart cleared' });
+});
+
+// Get cart count
+app.get('/api/cart/count', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const userCart = carts[userId] || {};
+    const totalItems = Object.values(userCart).reduce((sum, quantity) => sum + quantity, 0);
+    res.json({ count: totalItems });
+});
+
+// Sync cart
+app.post('/api/cart/sync', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const { items } = req.body;
+
+    if (!items || typeof items !== 'object') {
+        return res.status(400).json({ message: 'Invalid items format' });
+    }
+
+    if (!carts[userId]) {
+        carts[userId] = {};
+    }
+
+    Object.entries(items).forEach(([productId, quantity]) => {
+        if (quantity > 0) {
+            carts[userId][productId] = parseInt(quantity);
+        }
+    });
+
+    res.json({
+        message: 'Cart synced successfully',
+        cart: carts[userId]
+    });
+});
+
+// ===== STOCK HISTORY ROUTES =====
+
+// Get stock history
+app.get('/api/stock-history', authenticateToken, (req, res) => {
+    const { productId, limit = 50, offset = 0 } = req.query;
+    let filteredHistory = [...stockHistory];
+
+    if (productId) {
+        filteredHistory = filteredHistory.filter(h => h.productId === parseInt(productId));
+    }
+
+    filteredHistory.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const total = filteredHistory.length;
+    const paginatedHistory = filteredHistory.slice(parseInt(offset), parseInt(offset) + parseInt(limit));
+
+    res.json({
+        history: paginatedHistory,
+        pagination: {
+            total,
+            limit: parseInt(limit),
+            offset: parseInt(offset),
+            hasMore: parseInt(offset) + parseInt(limit) < total
+        }
+    });
+});
+
+// Add stock history entry
+app.post('/api/stock-history', authenticateToken, requireWorker, (req, res) => {
+    const { productId, type, quantity, oldStock, newStock, reason } = req.body;
+
+    if (!productId || !type || quantity === undefined || oldStock === undefined || newStock === undefined || !reason) {
+        return res.status(400).json({ message: 'Missing required fields' });
+    }
+
+    const newEntry = {
+        id: stockHistory.length + 1,
+        productId: parseInt(productId),
+        userId: req.user.id,
+        userEmail: req.user.email,
+        type,
+        quantity: parseInt(quantity),
+        oldStock: parseInt(oldStock),
+        newStock: parseInt(newStock),
+        reason,
+        createdAt: new Date().toISOString()
+    };
+
+    stockHistory.push(newEntry);
+
+    res.status(201).json({
+        message: 'Stock history entry created',
+        entry: newEntry
+    });
+});
+
+// ===== USER PREFERENCES ROUTES =====
+
+const defaultPreferences = {
+    currency: 'USD',
+    language: 'uz',
+    theme: 'light',
+    notifications: true,
+    emailNotifications: true
+};
+
+// Get preferences
+app.get('/api/preferences', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const preferences = userPreferences[userId] || defaultPreferences;
+    res.json({
+        userId,
+        preferences,
+        updatedAt: userPreferences[userId]?.updatedAt || null
+    });
+});
+
+// Update preferences
+app.put('/api/preferences', authenticateToken, (req, res) => {
+    const userId = req.user.id;
+    const { currency, language, theme } = req.body;
+
+    const currentPreferences = userPreferences[userId] || { ...defaultPreferences };
+
+    const updatedPreferences = {
+        ...currentPreferences,
+        ...(currency !== undefined && { currency }),
+        ...(language !== undefined && { language }),
+        ...(theme !== undefined && { theme }),
+        updatedAt: new Date().toISOString()
+    };
+
+    userPreferences[userId] = updatedPreferences;
+
+    res.json({
+        message: 'Preferences updated successfully',
+        preferences: updatedPreferences
+    });
+});
+
+// ==================== ACCOUNTING API (IFRS Compliant) ====================
+
+app.get('/api/accounting/accounts', (req, res) => {
+    res.json(accountingAccounts);
+});
+
+app.post('/api/accounting/accounts', (req, res) => {
+    const { code, name, type, subtype, currency } = req.body;
+    const newAccount = {
+        id: accountingAccounts.length + 1,
+        code,
+        name,
+        type,
+        subtype,
+        balance: 0,
+        currency: currency || 'USD',
+        createdAt: new Date().toISOString()
+    };
+    accountingAccounts.push(newAccount);
+    res.json({ success: true, account: newAccount });
+});
+
+app.post('/api/accounting/journal-entries', (req, res) => {
+    const { date, description, entries } = req.body;
+    const totalDebits = entries.filter(e => e.type === 'debit').reduce((sum, e) => sum + e.amount, 0);
+    const totalCredits = entries.filter(e => e.type === 'credit').reduce((sum, e) => sum + e.amount, 0);
+
+    if (Math.abs(totalDebits - totalCredits) > 0.01) {
+        return res.status(400).json({
+            success: false,
+            message: 'Journal entry must balance: Debits must equal Credits (IFRS Double-entry principle)'
+        });
+    }
+
+    const journalEntry = {
+        id: accountingJournalEntries.length + 1,
+        date: date || new Date().toISOString(),
+        description,
+        entries,
+        totalDebits,
+        totalCredits,
+        createdAt: new Date().toISOString()
+    };
+
+    entries.forEach(entry => {
+        const account = accountingAccounts.find(a => a.id === entry.accountId);
+        if (account) {
+            if (account.type === 'asset' || account.type === 'expense') {
+                account.balance += entry.type === 'debit' ? entry.amount : -entry.amount;
+            } else {
+                account.balance += entry.type === 'credit' ? entry.amount : -entry.amount;
+            }
+        }
+    });
+
+    accountingJournalEntries.push(journalEntry);
+    res.json({ success: true, entry: journalEntry });
+});
+
+app.get('/api/accounting/journal-entries', (req, res) => {
+    const { startDate, endDate } = req.query;
+    let entries = accountingJournalEntries;
+
+    if (startDate || endDate) {
+        entries = entries.filter(e => {
+            const entryDate = new Date(e.date);
+            if (startDate && entryDate < new Date(startDate)) return false;
+            if (endDate && entryDate > new Date(endDate)) return false;
+            return true;
+        });
+    }
+
+    res.json(entries);
+});
+
+app.post('/api/accounting/sales', (req, res) => {
+    const { orderId, customerEmail, items, totalAmount, currency, paymentMethod } = req.body;
+    const transaction = {
+        id: accountingTransactions.length + 1,
+        type: 'sale',
+        orderId,
+        customerEmail,
+        items,
+        totalAmount,
+        currency: currency || 'USD',
+        paymentMethod,
+        date: new Date().toISOString(),
+        recognitionStatus: 'recognized'
+    };
+
+    accountingTransactions.push(transaction);
+    const amountUSD = currency === 'USD' ? totalAmount : convertPrice(totalAmount, currency, 'USD');
+
+    const journalEntry = {
+        id: accountingJournalEntries.length + 1,
+        date: new Date().toISOString(),
+        description: `Sales transaction - Order #${orderId}`,
+        entries: [
+            { accountId: 1, accountName: 'Cash', type: 'debit', amount: amountUSD },
+            { accountId: 9, accountName: 'Sales Revenue', type: 'credit', amount: amountUSD }
+        ],
+        totalDebits: amountUSD,
+        totalCredits: amountUSD,
+        relatedTransactionId: transaction.id,
+        createdAt: new Date().toISOString()
+    };
+
+    accountingJournalEntries.push(journalEntry);
+
+    const cashAccount = accountingAccounts.find(a => a.code === '1000');
+    const revenueAccount = accountingAccounts.find(a => a.code === '4000');
+    if (cashAccount) cashAccount.balance += amountUSD;
+    if (revenueAccount) revenueAccount.balance += amountUSD;
+
+    res.json({ success: true, transaction, journalEntry });
+});
+
+app.post('/api/accounting/expenses', (req, res) => {
+    const { description, amount, currency, category, date, paymentMethod } = req.body;
+
+    const expense = {
+        id: accountingExpenses.length + 1,
+        description,
+        amount,
+        currency: currency || 'USD',
+        category,
+        date: date || new Date().toISOString(),
+        paymentMethod,
+        createdAt: new Date().toISOString()
+    };
+
+    accountingExpenses.push(expense);
+
+    let expenseAccountId = 11;
+    if (category === 'salaries') expenseAccountId = 12;
+    if (category === 'rent') expenseAccountId = 13;
+    if (category === 'utilities') expenseAccountId = 14;
+
+    const amountUSD = currency === 'USD' ? amount : convertPrice(amount, currency, 'USD');
+
+    const journalEntry = {
+        id: accountingJournalEntries.length + 1,
+        date: expense.date,
+        description: `Expense: ${description}`,
+        entries: [
+            { accountId: expenseAccountId, type: 'debit', amount: amountUSD },
+            { accountId: 1, accountName: 'Cash', type: 'credit', amount: amountUSD }
+        ],
+        totalDebits: amountUSD,
+        totalCredits: amountUSD,
+        relatedExpenseId: expense.id,
+        createdAt: new Date().toISOString()
+    };
+
+    accountingJournalEntries.push(journalEntry);
+
+    const cashAccount = accountingAccounts.find(a => a.code === '1000');
+    const expenseAccount = accountingAccounts.find(a => a.id === expenseAccountId);
+    if (cashAccount) cashAccount.balance -= amountUSD;
+    if (expenseAccount) expenseAccount.balance += amountUSD;
+
+    res.json({ success: true, expense, journalEntry });
+});
+
+app.get('/api/accounting/expenses', (req, res) => {
+    const { startDate, endDate, category } = req.query;
+    let expenses = accountingExpenses;
+
+    if (startDate || endDate) {
+        expenses = expenses.filter(e => {
+            const expenseDate = new Date(e.date);
+            if (startDate && expenseDate < new Date(startDate)) return false;
+            if (endDate && expenseDate > new Date(endDate)) return false;
+            return true;
+        });
+    }
+
+    if (category) {
+        expenses = expenses.filter(e => e.category === category);
+    }
+
+    res.json(expenses);
+});
+
+app.get('/api/accounting/trial-balance', (req, res) => {
+    const trialBalance = accountingAccounts.map(account => ({
+        code: account.code,
+        name: account.name,
+        type: account.type,
+        debit: account.balance >= 0 && (account.type === 'asset' || account.type === 'expense') ? account.balance : 0,
+        credit: account.balance > 0 && (account.type === 'liability' || account.type === 'equity' || account.type === 'revenue') ? account.balance : 0
+    }));
+
+    const totalDebits = trialBalance.reduce((sum, item) => sum + item.debit, 0);
+    const totalCredits = trialBalance.reduce((sum, item) => sum + item.credit, 0);
+
+    res.json({
+        trialBalance,
+        totalDebits,
+        totalCredits,
+        isBalanced: Math.abs(totalDebits - totalCredits) < 0.01
+    });
+});
+
+app.get('/api/accounting/income-statement', (req, res) => {
+    const { startDate, endDate } = req.query;
+    const start = startDate || fiscalPeriod.startDate;
+    const end = endDate || new Date().toISOString();
+
+    const periodTransactions = accountingTransactions.filter(t => {
+        const tDate = new Date(t.date);
+        return tDate >= new Date(start) && tDate <= new Date(end);
+    });
+
+    const periodExpenses = accountingExpenses.filter(e => {
+        const eDate = new Date(e.date);
+        return eDate >= new Date(start) && eDate <= new Date(end);
+    });
+
+    const totalRevenue = periodTransactions
+        .filter(t => t.type === 'sale')
+        .reduce((sum, t) => {
+            const amountUSD = t.currency === 'USD' ? t.totalAmount : convertPrice(t.totalAmount, t.currency, 'USD');
+            return sum + amountUSD;
+        }, 0);
+
+    const expensesByCategory = {};
+    periodExpenses.forEach(e => {
+        const amountUSD = e.currency === 'USD' ? e.amount : convertPrice(e.amount, e.currency, 'USD');
+        if (!expensesByCategory[e.category]) {
+            expensesByCategory[e.category] = 0;
+        }
+        expensesByCategory[e.category] += amountUSD;
+    });
+
+    const totalExpenses = Object.values(expensesByCategory).reduce((sum, val) => sum + val, 0);
+    const netIncome = totalRevenue - totalExpenses;
+
+    res.json({
+        period: { start, end },
+        revenue: {
+            salesRevenue: totalRevenue,
+            total: totalRevenue
+        },
+        expenses: expensesByCategory,
+        totalExpenses,
+        netIncome,
+        currency: 'USD'
+    });
+});
+
+app.get('/api/accounting/balance-sheet', (req, res) => {
+    const { date } = req.query;
+    const reportDate = date || new Date().toISOString();
+
+    const currentAssets = accountingAccounts.filter(a => a.type === 'asset' && a.subtype === 'current');
+    const noncurrentAssets = accountingAccounts.filter(a => a.type === 'asset' && a.subtype === 'noncurrent');
+    const totalAssets = accountingAccounts
+        .filter(a => a.type === 'asset')
+        .reduce((sum, a) => sum + a.balance, 0);
+
+    const currentLiabilities = accountingAccounts.filter(a => a.type === 'liability' && a.subtype === 'current');
+    const noncurrentLiabilities = accountingAccounts.filter(a => a.type === 'liability' && a.subtype === 'noncurrent');
+    const totalLiabilities = accountingAccounts
+        .filter(a => a.type === 'liability')
+        .reduce((sum, a) => sum + a.balance, 0);
+
+    const equity = accountingAccounts.filter(a => a.type === 'equity');
+    const totalEquity = equity.reduce((sum, a) => sum + a.balance, 0);
+
+    res.json({
+        reportDate,
+        assets: {
+            current: currentAssets.map(a => ({ code: a.code, name: a.name, amount: a.balance })),
+            noncurrent: noncurrentAssets.map(a => ({ code: a.code, name: a.name, amount: a.balance })),
+            total: totalAssets
+        },
+        liabilities: {
+            current: currentLiabilities.map(a => ({ code: a.code, name: a.name, amount: a.balance })),
+            noncurrent: noncurrentLiabilities.map(a => ({ code: a.code, name: a.name, amount: a.balance })),
+            total: totalLiabilities
+        },
+        equity: {
+            accounts: equity.map(a => ({ code: a.code, name: a.name, amount: a.balance })),
+            total: totalEquity
+        },
+        totalLiabilitiesAndEquity: totalLiabilities + totalEquity,
+        isBalanced: Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01,
+        currency: 'USD'
+    });
+});
+
+app.get('/api/accounting/cash-flow', (req, res) => {
+    const { startDate, endDate } = req.query;
+    const start = startDate || fiscalPeriod.startDate;
+    const end = endDate || new Date().toISOString();
+
+    const periodEntries = accountingJournalEntries.filter(e => {
+        const eDate = new Date(e.date);
+        return eDate >= new Date(start) && eDate <= new Date(end);
+    });
+
+    const operatingCashFlow = periodEntries
+        .filter(e => e.relatedTransactionId || e.relatedExpenseId)
+        .reduce((sum, e) => {
+            const cashEntry = e.entries.find(entry => entry.accountId === 1);
+            if (cashEntry) {
+                return sum + (cashEntry.type === 'debit' ? cashEntry.amount : -cashEntry.amount);
+            }
+            return sum;
+        }, 0);
+
+    res.json({
+        period: { start, end },
+        operatingActivities: operatingCashFlow,
+        investingActivities: 0,
+        financingActivities: 0,
+        netCashFlow: operatingCashFlow,
+        currency: 'USD'
+    });
+});
+
+app.get('/api/accounting/dashboard', (req, res) => {
+    const currentMonth = new Date().getMonth();
+    const currentYear = new Date().getFullYear();
+
+    const thisMonthRevenue = accountingTransactions
+        .filter(t => {
+            const tDate = new Date(t.date);
+            return t.type === 'sale' && tDate.getMonth() === currentMonth && tDate.getFullYear() === currentYear;
+        })
+        .reduce((sum, t) => {
+            const amountUSD = t.currency === 'USD' ? t.totalAmount : convertPrice(t.totalAmount, t.currency, 'USD');
+            return sum + amountUSD;
+        }, 0);
+
+    const thisMonthExpenses = accountingExpenses
+        .filter(e => {
+            const eDate = new Date(e.date);
+            return eDate.getMonth() === currentMonth && eDate.getFullYear() === currentYear;
+        })
+        .reduce((sum, e) => {
+            const amountUSD = e.currency === 'USD' ? e.amount : convertPrice(e.amount, e.currency, 'USD');
+            return sum + amountUSD;
+        }, 0);
+
+    const totalAssets = accountingAccounts
+        .filter(a => a.type === 'asset')
+        .reduce((sum, a) => sum + a.balance, 0);
+
+    const totalLiabilities = accountingAccounts
+        .filter(a => a.type === 'liability')
+        .reduce((sum, a) => sum + a.balance, 0);
+
+    const cashBalance = accountingAccounts.find(a => a.code === '1000')?.balance || 0;
+
+    res.json({
+        revenue: thisMonthRevenue,
+        expenses: thisMonthExpenses,
+        netIncome: thisMonthRevenue - thisMonthExpenses,
+        totalAssets,
+        totalLiabilities,
+        equity: totalAssets - totalLiabilities,
+        cashBalance,
+        currency: 'USD',
+        period: {
+            month: new Date().toLocaleDateString('en-US', { month: 'long' }),
+            year: currentYear
+        }
+    });
+});
+
+// ==================== START SERVER ====================
+
+app.listen(PORT, () => {
+    console.log(`✅ Server running on http://localhost:${PORT}`);
+    console.log(`📊 New API Endpoints:`);
+    console.log(`   - POST /api/auth/register`);
+    console.log(`   - POST /api/auth/login`);
+    console.log(`   - POST /api/auth/refresh-token`);
+    console.log(`   - GET  /api/auth/me`);
+    console.log(`   - GET  /api/cart`);
+    console.log(`   - POST /api/cart/add`);
+    console.log(`   - PUT  /api/cart/update/:productId`);
+    console.log(`   - DELETE /api/cart/remove/:productId`);
+    console.log(`   - GET  /api/stock-history`);
+    console.log(`   - POST /api/stock-history`);
+    console.log(`   - GET  /api/stock-history/product/:productId`);
+    console.log(`   - GET  /api/preferences`);
+    console.log(`   - PUT  /api/preferences`);
+});
